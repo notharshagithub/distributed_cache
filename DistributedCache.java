@@ -1,0 +1,80 @@
+package cache;
+
+import cache.db.Database;
+import cache.distribution.DistributionStrategy;
+import cache.node.CacheNode;
+
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * DistributedCache — the public API and central coordinator.
+ *
+ * Facade Pattern: callers call get/put here only.
+ * They never interact with CacheNode, EvictionPolicy, or DistributionStrategy directly.
+ *
+ * Responsibilities:
+ *   - Route keys to the correct node via DistributionStrategy.
+ *   - Handle cache misses: fetch from DB, populate cache.
+ *   - Delegate eviction entirely to each node's EvictionPolicy.
+ *
+ * Assumption: put(key, value) writes to the cache node and the database
+ *             (write-through policy). The caller does not manage DB writes separately.
+ */
+public class DistributedCache<K, V> {
+
+    private final List<CacheNode<K, V>>     nodes;
+    private final DistributionStrategy<K, V> strategy;
+    private final Database<K, V>             database;
+
+    public DistributedCache(List<CacheNode<K, V>>     nodes,
+                            DistributionStrategy<K, V> strategy,
+                            Database<K, V>             database) {
+        if (nodes == null || nodes.isEmpty())
+            throw new IllegalArgumentException("At least one cache node is required");
+        this.nodes    = nodes;
+        this.strategy = strategy;
+        this.database = database;
+    }
+
+    /**
+     * get(key)
+     *
+     * Cache hit  → return from cache node.
+     * Cache miss → fetch from DB → populate node → return value.
+     */
+    public Optional<V> get(K key) {
+        CacheNode<K, V> node = strategy.getNode(key, nodes);
+
+        Optional<V> cached = node.get(key);
+        if (cached.isPresent()) {
+            return cached;                             // ── cache hit
+        }
+
+        // ── cache miss: load from database
+        Optional<V> fromDb = database.get(key);
+        fromDb.ifPresent(value -> node.put(key, value)); // populate cache
+        return fromDb;
+    }
+
+    /**
+     * put(key, value)
+     *
+     * Write-through: writes to both the cache node and the database.
+     * If the node is at capacity, its EvictionPolicy decides what to evict.
+     */
+    public void put(K key, V value) {
+        CacheNode<K, V> node = strategy.getNode(key, nodes);
+        node.put(key, value);      // eviction handled inside CacheNode
+        database.put(key, value);  // write-through to DB
+    }
+
+    /** Returns the number of cache nodes. */
+    public int nodeCount() { return nodes.size(); }
+
+    /** Returns a snapshot of which node owns each key (for debugging). */
+    public String routeInfo(K key) {
+        CacheNode<K, V> node = strategy.getNode(key, nodes);
+        return "key=" + key + " → node=" + node.getNodeId();
+    }
+}
