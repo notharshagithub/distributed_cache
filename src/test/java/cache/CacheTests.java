@@ -109,6 +109,18 @@ final class CacheTests {
             equal(1, db.reads.get());
         });
 
+        test("stats count hits and misses", () -> {
+            MapDatabase db = new MapDatabase();
+            db.rows.put("k", "v");
+            DistributedCache<String, String> cache = cache(db, 3, 10);
+            cache.get("k");
+            cache.get("k");
+            cache.get("k");
+            cache.get("k");
+            equal(new CacheStats(3, 1), cache.stats());
+            equal(0.75, cache.stats().hitRate());
+        });
+
         test("put writes through to the database", () -> {
             MapDatabase db = new MapDatabase();
             cache(db, 3, 10).put("k", "v");

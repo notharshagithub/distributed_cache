@@ -6,6 +6,7 @@ import cache.node.CacheNode;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.LongAdder;
 
 /**
  * DistributedCache — the public API and central coordinator.
@@ -27,6 +28,8 @@ public class DistributedCache<K, V> {
     private final DistributionStrategy<K, V> strategy;
     private final Database<K, V>             database;
     private final Object[]                   locks = new Object[64];
+    private final LongAdder                  hits = new LongAdder();
+    private final LongAdder                  misses = new LongAdder();
 
     public DistributedCache(List<CacheNode<K, V>>     nodes,
                             DistributionStrategy<K, V> strategy,
@@ -55,13 +58,18 @@ public class DistributedCache<K, V> {
 
         Optional<V> cached = node.get(key);
         if (cached.isPresent()) {
+            hits.increment();
             return cached;                             // ── cache hit
         }
 
         // ── cache miss: one thread per key loads; the rest wait and reuse its result
         synchronized (lockFor(key)) {
             Optional<V> loaded = node.get(key);
-            if (loaded.isPresent()) return loaded;
+            if (loaded.isPresent()) {
+                hits.increment();
+                return loaded;
+            }
+            misses.increment();
             Optional<V> fromDb = database.get(key);
             fromDb.ifPresent(value -> node.put(key, value)); // populate cache
             return fromDb;
@@ -80,6 +88,11 @@ public class DistributedCache<K, V> {
             database.put(key, value);  // source of truth first: a failed write must not be cached
             node.put(key, value);      // eviction handled inside CacheNode
         }
+    }
+
+    /** Lookup counters since creation. A miss is a lookup that went to the database. */
+    public CacheStats stats() {
+        return new CacheStats(hits.sum(), misses.sum());
     }
 
     /** Returns the number of cache nodes. */
