@@ -144,6 +144,31 @@ final class CacheTests {
             for (int i = 0; i < 20; i++) equal(Optional.of("new"), cache.get("k" + i));
         });
 
+        test("remote nodes work over HTTP and fail over when one dies", () -> {
+            MapDatabase db = new MapDatabase();
+            var a = new cache.node.CacheNodeServer(0, CacheNodeFactory.<String, String>createLRUNodes(1, 10).get(0));
+            var b = new cache.node.CacheNodeServer(0, CacheNodeFactory.<String, String>createLRUNodes(1, 10).get(0));
+            try {
+                List<CacheNode<String, String>> nodes = List.of(
+                        new cache.node.RemoteCacheNode("localhost:" + a.port()),
+                        new cache.node.RemoteCacheNode("localhost:" + b.port()));
+                var cache = new DistributedCache<>(nodes, new ConsistentHashingStrategy<>(50), db, 2);
+                String key = "user 1&x=/é";
+                cache.put(key, "Alice\nline two");
+                equal(Optional.of("Alice\nline two"), cache.get(key));
+                equal(List.of(key), nodes.get(0).keys());
+                a.close();
+                equal(Optional.of("Alice\nline two"), cache.get(key));
+                equal(0, db.reads.get());
+                b.close();
+                equal(Optional.of("Alice\nline two"), cache.get(key));
+                equal(1, db.reads.get());
+            } finally {
+                a.close();
+                b.close();
+            }
+        });
+
         test("put writes through to the database", () -> {
             MapDatabase db = new MapDatabase();
             cache(db, 3, 10).put("k", "v");

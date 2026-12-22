@@ -4,6 +4,7 @@ import cache.db.Database;
 import cache.distribution.DistributionStrategy;
 import cache.node.CacheNode;
 
+import java.io.UncheckedIOException;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -67,7 +68,7 @@ public class DistributedCache<K, V> {
                 }
                 misses.increment();
                 Optional<V> fromDb = database.get(key);
-                fromDb.ifPresent(value -> owners.forEach(node -> node.put(key, value)));
+                fromDb.ifPresent(value -> owners.forEach(node -> tryNode(() -> node.put(key, value))));
                 return fromDb;
             }
         } finally {
@@ -81,7 +82,7 @@ public class DistributedCache<K, V> {
         try {
             synchronized (lockFor(key)) {
                 database.put(key, value);
-                owners(key).forEach(node -> node.put(key, value));
+                owners(key).forEach(node -> tryNode(() -> node.put(key, value)));
             }
         } finally {
             membership.readLock().unlock();
@@ -118,9 +119,11 @@ public class DistributedCache<K, V> {
      */
     private void purgeMisplacedKeys() {
         for (CacheNode<K, V> node : nodes) {
-            for (K key : node.keys()) {
-                if (!owners(key).contains(node)) node.remove(key);
-            }
+            tryNode(() -> {
+                for (K key : node.keys()) {
+                    if (!owners(key).contains(node)) node.remove(key);
+                }
+            });
         }
     }
 
@@ -130,10 +133,23 @@ public class DistributedCache<K, V> {
 
     private Optional<V> firstCached(K key, List<CacheNode<K, V>> owners) {
         for (CacheNode<K, V> node : owners) {
-            Optional<V> value = node.get(key);
-            if (value.isPresent()) return value;
+            try {
+                Optional<V> value = node.get(key);
+                if (value.isPresent()) return value;
+            } catch (UncheckedIOException unreachable) {
+                // try the next replica, then the database
+            }
         }
         return Optional.empty();
+    }
+
+    /** A node that cannot be reached is skipped: the database remains correct. */
+    private static void tryNode(Runnable action) {
+        try {
+            action.run();
+        } catch (UncheckedIOException unreachable) {
+            // its copy expires through TTL; see README limitations
+        }
     }
 
     /** Lock stripe for a key: serialises loads and writes of the same key only. */
