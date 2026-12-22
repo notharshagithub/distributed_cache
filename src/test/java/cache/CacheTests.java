@@ -87,6 +87,17 @@ final class CacheTests {
             check(modulo > 0.70, "modulo moved " + modulo);
         });
 
+        test("entries expire after their TTL", () -> {
+            java.util.concurrent.atomic.AtomicLong now = new java.util.concurrent.atomic.AtomicLong();
+            CacheNode<String, String> node = new CacheNode<>("n", 2, new cache.eviction.LRUEvictionPolicy<>(2), 100, now::get);
+            node.put("a", "1");
+            now.set(99);
+            equal(Optional.of("1"), node.get("a"));
+            now.set(100);
+            equal(Optional.empty(), node.get("a"));
+            equal(0, node.size());
+        });
+
         test("put writes through to the database", () -> {
             MapDatabase db = new MapDatabase();
             cache(db, 3, 10).put("k", "v");
