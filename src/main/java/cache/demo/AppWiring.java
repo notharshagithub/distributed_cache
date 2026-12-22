@@ -1,4 +1,6 @@
-package cache;
+package cache.demo;
+
+import cache.DistributedCache;
 
 import cache.db.Database;
 import cache.distribution.DistributionStrategy;
