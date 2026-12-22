@@ -90,6 +90,9 @@ public class CacheNode<K, V> {
         evictionPolicy.remove(key);
     }
 
+    /** Snapshot of the keys currently held. */
+    public synchronized java.util.List<K> keys() { return java.util.List.copyOf(store.keySet()); }
+
     public String getNodeId() { return nodeId; }
     public synchronized int size() { return store.size(); }
     public int    capacity()  { return capacity; }

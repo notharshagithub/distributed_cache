@@ -35,6 +35,23 @@ public class ConsistentHashingStrategy<K, V> implements DistributionStrategy<K, 
         return entry != null ? entry.getValue() : ringFor(nodes).points().firstEntry().getValue();
     }
 
+    /** Replicas are the next distinct nodes clockwise, so a lost primary's keys fail over to them. */
+    @Override
+    public List<CacheNode<K, V>> getNodes(K key, List<CacheNode<K, V>> nodes, int count) {
+        if (nodes == null || nodes.isEmpty()) throw new IllegalStateException("No cache nodes available");
+        TreeMap<Long, CacheNode<K, V>> points = ringFor(nodes).points();
+        long position = hash(key.toString());
+        java.util.LinkedHashSet<CacheNode<K, V>> owners = new java.util.LinkedHashSet<>();
+        int wanted = Math.min(count, nodes.size());
+        for (var part : List.of(points.tailMap(position, true), points.headMap(position, false))) {
+            for (CacheNode<K, V> node : part.values()) {
+                if (owners.size() == wanted) break;
+                owners.add(node);
+            }
+        }
+        return List.copyOf(owners);
+    }
+
     private Ring<K, V> ringFor(List<CacheNode<K, V>> nodes) {
         List<String> ids = nodes.stream().map(CacheNode::getNodeId).toList();
         Ring<K, V> current = ring;

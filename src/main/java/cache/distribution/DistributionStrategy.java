@@ -18,4 +18,15 @@ public interface DistributionStrategy<K, V> {
      * @param nodes the current list of available cache nodes
      */
     CacheNode<K, V> getNode(K key, List<CacheNode<K, V>> nodes);
+
+    /**
+     * Returns up to {@code count} distinct nodes that should hold the key, primary
+     * first. By default these are the primary and the nodes that follow it.
+     */
+    default List<CacheNode<K, V>> getNodes(K key, List<CacheNode<K, V>> nodes, int count) {
+        int first = nodes.indexOf(getNode(key, nodes));
+        List<CacheNode<K, V>> owners = new java.util.ArrayList<>();
+        for (int i = 0; i < Math.min(count, nodes.size()); i++) owners.add(nodes.get((first + i) % nodes.size()));
+        return owners;
+    }
 }

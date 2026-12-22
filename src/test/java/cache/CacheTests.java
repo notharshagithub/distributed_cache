@@ -121,6 +121,29 @@ final class CacheTests {
             equal(0.75, cache.stats().hitRate());
         });
 
+        test("replicas serve a key after its primary is removed", () -> {
+            MapDatabase db = new MapDatabase();
+            List<CacheNode<String, String>> nodes = CacheNodeFactory.createLRUNodes(3, 100);
+            var strategy = new ConsistentHashingStrategy<String, String>(100);
+            var cache = new DistributedCache<>(nodes, strategy, db, 2);
+            cache.put("k", "v");
+            cache.removeNode(strategy.getNode("k", nodes).getNodeId());
+            equal(Optional.of("v"), cache.get("k"));
+            equal(0, db.reads.get());
+        });
+
+        test("membership changes never expose a stale value", () -> {
+            MapDatabase db = new MapDatabase();
+            var strategy = new ModuloDistributionStrategy<String, String>();
+            List<CacheNode<String, String>> nodes = CacheNodeFactory.createLRUNodes(3, 100);
+            var cache = new DistributedCache<>(nodes.subList(0, 2), strategy, db);
+            for (int i = 0; i < 20; i++) cache.put("k" + i, "old");
+            cache.addNode(nodes.get(2));
+            for (int i = 0; i < 20; i++) cache.put("k" + i, "new");
+            cache.removeNode("node-2");
+            for (int i = 0; i < 20; i++) equal(Optional.of("new"), cache.get("k" + i));
+        });
+
         test("put writes through to the database", () -> {
             MapDatabase db = new MapDatabase();
             cache(db, 3, 10).put("k", "v");
