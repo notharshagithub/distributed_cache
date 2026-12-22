@@ -3,6 +3,9 @@ package cache;
 import cache.distribution.ConsistentHashingStrategy;
 import cache.distribution.DistributionStrategy;
 import cache.distribution.ModuloDistributionStrategy;
+import cache.eviction.EvictionPolicy;
+import cache.eviction.LFUEvictionPolicy;
+import cache.eviction.MRUEvictionPolicy;
 import cache.node.CacheNode;
 import cache.node.CacheNodeFactory;
 
@@ -23,6 +26,28 @@ final class CacheTests {
             node.get("a");
             node.put("c", "3");
             check(node.containsKey("a") && node.containsKey("c") && !node.containsKey("b"), "b should be gone");
+        });
+
+        test("LFU keeps the frequently used key, even after removals", () -> {
+            CacheNode<String, String> node = node(new LFUEvictionPolicy<>());
+            node.put("a", "1");
+            node.put("b", "2");
+            node.get("a");
+            node.put("c", "3");
+            check(node.containsKey("a") && !node.containsKey("b"), "b had the lowest frequency");
+            node.remove("c");
+            node.put("d", "4");
+            node.put("e", "5");
+            check(node.containsKey("a") && node.containsKey("e") && !node.containsKey("d"), "d evicted");
+        });
+
+        test("MRU evicts the newest access", () -> {
+            CacheNode<String, String> node = node(new MRUEvictionPolicy<>());
+            node.put("a", "1");
+            node.put("b", "2");
+            node.get("a");
+            node.put("c", "3");
+            check(!node.containsKey("a") && node.containsKey("b"), "a was most recent");
         });
 
         test("miss loads from the database once, then hits", () -> {
@@ -78,6 +103,10 @@ final class CacheTests {
             if (strategy.getNode("key" + i, four) != strategy.getNode("key" + i, five)) moved++;
         }
         return moved / 10_000.0;
+    }
+
+    static CacheNode<String, String> node(EvictionPolicy<String> policy) {
+        return CacheNodeFactory.createNode("n", 2, policy);
     }
 
     static DistributedCache<String, String> cache(MapDatabase db, int nodes, int capacity) {
