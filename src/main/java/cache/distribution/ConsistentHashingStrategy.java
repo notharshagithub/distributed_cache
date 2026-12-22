@@ -18,7 +18,7 @@ import java.util.TreeMap;
  */
 public class ConsistentHashingStrategy<K, V> implements DistributionStrategy<K, V> {
 
-    private record Ring<K, V>(List<String> ids, TreeMap<Long, CacheNode<K, V>> points) {}
+    private record Ring<K, V>(List<CacheNode<K, V>> members, TreeMap<Long, CacheNode<K, V>> points) {}
 
     private final int virtualNodes;
     private volatile Ring<K, V> ring;
@@ -31,14 +31,16 @@ public class ConsistentHashingStrategy<K, V> implements DistributionStrategy<K, 
     @Override
     public CacheNode<K, V> getNode(K key, List<CacheNode<K, V>> nodes) {
         if (nodes == null || nodes.isEmpty()) throw new IllegalStateException("No cache nodes available");
-        var entry = ringFor(nodes).points().ceilingEntry(hash(key.toString()));
-        return entry != null ? entry.getValue() : ringFor(nodes).points().firstEntry().getValue();
+        TreeMap<Long, CacheNode<K, V>> points = ringFor(nodes).points();
+        var entry = points.ceilingEntry(hash(key.toString()));
+        return entry != null ? entry.getValue() : points.firstEntry().getValue();
     }
 
     /** Replicas are the next distinct nodes clockwise, so a lost primary's keys fail over to them. */
     @Override
     public List<CacheNode<K, V>> getNodes(K key, List<CacheNode<K, V>> nodes, int count) {
         if (nodes == null || nodes.isEmpty()) throw new IllegalStateException("No cache nodes available");
+        if (count == 1) return List.of(getNode(key, nodes));   // unreplicated: skip the ring walk
         TreeMap<Long, CacheNode<K, V>> points = ringFor(nodes).points();
         long position = hash(key.toString());
         java.util.LinkedHashSet<CacheNode<K, V>> owners = new java.util.LinkedHashSet<>();
@@ -53,25 +55,28 @@ public class ConsistentHashingStrategy<K, V> implements DistributionStrategy<K, 
     }
 
     private Ring<K, V> ringFor(List<CacheNode<K, V>> nodes) {
-        List<String> ids = nodes.stream().map(CacheNode::getNodeId).toList();
         Ring<K, V> current = ring;
-        if (current == null || !current.ids().equals(ids)) {
+        if (current == null || !current.members().equals(nodes)) {   // no allocation on the hot path
             TreeMap<Long, CacheNode<K, V>> points = new TreeMap<>();
             for (CacheNode<K, V> node : nodes) {
                 for (int i = 0; i < virtualNodes; i++) points.put(hash(node.getNodeId() + "#" + i), node);
             }
-            current = new Ring<>(ids, points);
+            current = new Ring<>(List.copyOf(nodes), points);
             ring = current;
         }
         return current;
     }
 
-    private static long hash(String value) {
+    private static final ThreadLocal<MessageDigest> MD5 = ThreadLocal.withInitial(() -> {
         try {
-            byte[] digest = MessageDigest.getInstance("MD5").digest(value.getBytes(StandardCharsets.UTF_8));
-            return ByteBuffer.wrap(digest).getLong();
+            return MessageDigest.getInstance("MD5");
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }
+    });
+
+    private static long hash(String value) {
+        byte[] digest = MD5.get().digest(value.getBytes(StandardCharsets.UTF_8));   // digest() also resets
+        return ByteBuffer.wrap(digest).getLong();
     }
 }
