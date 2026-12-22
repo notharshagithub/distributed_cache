@@ -64,6 +64,6 @@ public class CacheNode<K, V> {
     }
 
     public String getNodeId() { return nodeId; }
-    public int    size()      { return store.size(); }
+    public synchronized int size() { return store.size(); }
     public int    capacity()  { return capacity; }
 }

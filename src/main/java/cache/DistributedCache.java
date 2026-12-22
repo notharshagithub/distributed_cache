@@ -65,8 +65,8 @@ public class DistributedCache<K, V> {
      */
     public void put(K key, V value) {
         CacheNode<K, V> node = strategy.getNode(key, nodes);
+        database.put(key, value);  // source of truth first: a failed write must not be cached
         node.put(key, value);      // eviction handled inside CacheNode
-        database.put(key, value);  // write-through to DB
     }
 
     /** Returns the number of cache nodes. */

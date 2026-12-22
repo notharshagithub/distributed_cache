@@ -32,6 +32,27 @@ final class CacheTests {
             equal(1, db.reads.get());
         });
 
+        test("failed database write leaves the cache unchanged", () -> {
+            MapDatabase db = new MapDatabase();
+            DistributedCache<String, String> cache = cache(db, 3, 10);
+            cache.put("k", "old");
+            db.failWrites = true;
+            try {
+                cache.put("k", "new");
+                check(false, "write should fail");
+            } catch (IllegalStateException expected) {
+                equal(Optional.of("old"), cache.get("k"));
+            }
+        });
+
+        test("keys with Integer.MIN_VALUE hash are routable", () -> {
+            // "polygenelubricants".hashCode() == Integer.MIN_VALUE
+            MapDatabase db = new MapDatabase();
+            DistributedCache<String, String> cache = cache(db, 3, 10);
+            cache.put("polygenelubricants", "v");
+            equal(Optional.of("v"), cache.get("polygenelubricants"));
+        });
+
         test("put writes through to the database", () -> {
             MapDatabase db = new MapDatabase();
             cache(db, 3, 10).put("k", "v");

@@ -16,7 +16,7 @@ public class ModuloDistributionStrategy<K, V> implements DistributionStrategy<K,
         if (nodes == null || nodes.isEmpty())
             throw new IllegalStateException("No cache nodes available");
 
-        int index = Math.abs(key.hashCode()) % nodes.size();
+        int index = Math.floorMod(key.hashCode(), nodes.size());
         return nodes.get(index);
     }
 }
