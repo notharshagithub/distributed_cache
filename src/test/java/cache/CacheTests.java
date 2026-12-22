@@ -89,7 +89,7 @@ final class CacheTests {
 
         test("entries expire after their TTL", () -> {
             java.util.concurrent.atomic.AtomicLong now = new java.util.concurrent.atomic.AtomicLong();
-            CacheNode<String, String> node = new CacheNode<>("n", 2, new cache.eviction.LRUEvictionPolicy<>(2), 100, now::get);
+            CacheNode<String, String> node = new cache.node.LocalCacheNode<>("n", 2, new cache.eviction.LRUEvictionPolicy<>(2), 100, now::get);
             node.put("a", "1");
             now.set(99);
             equal(Optional.of("1"), node.get("a"));

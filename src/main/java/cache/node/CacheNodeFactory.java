@@ -21,7 +21,7 @@ public class CacheNodeFactory {
         List<CacheNode<K, V>> nodes = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
             EvictionPolicy<K> policy = new LRUEvictionPolicy<>(capacityPerNode);
-            nodes.add(new CacheNode<>("node-" + i, capacityPerNode, policy));
+            nodes.add(new LocalCacheNode<>("node-" + i, capacityPerNode, policy));
         }
         return nodes;
     }
@@ -33,6 +33,6 @@ public class CacheNodeFactory {
     public static <K, V> CacheNode<K, V> createNode(String nodeId,
                                                       int capacity,
                                                       EvictionPolicy<K> policy) {
-        return new CacheNode<>(nodeId, capacity, policy);
+        return new LocalCacheNode<>(nodeId, capacity, policy);
     }
 }
