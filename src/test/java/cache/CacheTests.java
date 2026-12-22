@@ -1,5 +1,7 @@
 package cache;
 
+import cache.distribution.ConsistentHashingStrategy;
+import cache.distribution.DistributionStrategy;
 import cache.distribution.ModuloDistributionStrategy;
 import cache.node.CacheNode;
 import cache.node.CacheNodeFactory;
@@ -53,11 +55,29 @@ final class CacheTests {
             equal(Optional.of("v"), cache.get("polygenelubricants"));
         });
 
+        test("consistent hashing moves far fewer keys than modulo", () -> {
+            double consistent = moved(new ConsistentHashingStrategy<>(160));
+            double modulo = moved(new ModuloDistributionStrategy<>());
+            check(consistent < 0.30, "consistent moved " + consistent);
+            check(modulo > 0.70, "modulo moved " + modulo);
+        });
+
         test("put writes through to the database", () -> {
             MapDatabase db = new MapDatabase();
             cache(db, 3, 10).put("k", "v");
             equal("v", db.rows.get("k"));
         });
+    }
+
+    /** Fraction of 10,000 keys that change owner when a fifth node joins four. */
+    static double moved(DistributionStrategy<String, String> strategy) {
+        List<CacheNode<String, String>> five = CacheNodeFactory.createLRUNodes(5, 1);
+        List<CacheNode<String, String>> four = five.subList(0, 4);
+        int moved = 0;
+        for (int i = 0; i < 10_000; i++) {
+            if (strategy.getNode("key" + i, four) != strategy.getNode("key" + i, five)) moved++;
+        }
+        return moved / 10_000.0;
     }
 
     static DistributedCache<String, String> cache(MapDatabase db, int nodes, int capacity) {
