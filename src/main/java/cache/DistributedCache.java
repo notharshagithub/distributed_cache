@@ -26,6 +26,7 @@ public class DistributedCache<K, V> {
     private final List<CacheNode<K, V>>     nodes;
     private final DistributionStrategy<K, V> strategy;
     private final Database<K, V>             database;
+    private final Object[]                   locks = new Object[64];
 
     public DistributedCache(List<CacheNode<K, V>>     nodes,
                             DistributionStrategy<K, V> strategy,
@@ -35,6 +36,12 @@ public class DistributedCache<K, V> {
         this.nodes    = nodes;
         this.strategy = strategy;
         this.database = database;
+        for (int i = 0; i < locks.length; i++) locks[i] = new Object();
+    }
+
+    /** Lock stripe for a key: serialises loads and writes of the same key only. */
+    private Object lockFor(K key) {
+        return locks[Math.floorMod(key.hashCode(), locks.length)];
     }
 
     /**
@@ -51,10 +58,14 @@ public class DistributedCache<K, V> {
             return cached;                             // ── cache hit
         }
 
-        // ── cache miss: load from database
-        Optional<V> fromDb = database.get(key);
-        fromDb.ifPresent(value -> node.put(key, value)); // populate cache
-        return fromDb;
+        // ── cache miss: one thread per key loads; the rest wait and reuse its result
+        synchronized (lockFor(key)) {
+            Optional<V> loaded = node.get(key);
+            if (loaded.isPresent()) return loaded;
+            Optional<V> fromDb = database.get(key);
+            fromDb.ifPresent(value -> node.put(key, value)); // populate cache
+            return fromDb;
+        }
     }
 
     /**
@@ -65,8 +76,10 @@ public class DistributedCache<K, V> {
      */
     public void put(K key, V value) {
         CacheNode<K, V> node = strategy.getNode(key, nodes);
-        database.put(key, value);  // source of truth first: a failed write must not be cached
-        node.put(key, value);      // eviction handled inside CacheNode
+        synchronized (lockFor(key)) {
+            database.put(key, value);  // source of truth first: a failed write must not be cached
+            node.put(key, value);      // eviction handled inside CacheNode
+        }
     }
 
     /** Returns the number of cache nodes. */

@@ -98,6 +98,17 @@ final class CacheTests {
             equal(0, node.size());
         });
 
+        test("concurrent misses for one key load it once", () -> {
+            MapDatabase db = new MapDatabase();
+            db.rows.put("hot", "v");
+            DistributedCache<String, String> cache = cache(db, 3, 10);
+            var pool = java.util.concurrent.Executors.newFixedThreadPool(16);
+            for (int i = 0; i < 500; i++) pool.submit(() -> cache.get("hot"));
+            pool.shutdown();
+            check(pool.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS), "timed out");
+            equal(1, db.reads.get());
+        });
+
         test("put writes through to the database", () -> {
             MapDatabase db = new MapDatabase();
             cache(db, 3, 10).put("k", "v");
