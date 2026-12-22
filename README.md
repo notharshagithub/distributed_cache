@@ -98,3 +98,7 @@ src/test/java/   tests and test runner
 - Several coordinators with shared membership
 - A binary protocol to replace HTTP
 - JMH benchmarks including network latency
+
+## License
+
+[MIT](LICENSE)
