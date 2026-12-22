@@ -1,10 +1,12 @@
 # Distributed Cache
 
-![CI](https://github.com/notharshagithub/distributed_cache/actions/workflows/ci.yml/badge.svg)
+![CI](https://github.com/notharshagithub/distributed_cache/actions/workflows/ci.yml/badge.svg) ![Java](https://img.shields.io/badge/Java-17+-ED8B00) ![dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)
 
 A read-through, write-through cache in plain Java (no dependencies) that spreads
 keys over several nodes, in one process or as separate HTTP services, with
 consistent hashing, replication, pluggable eviction and TTL.
+
+**Contents:** [How a lookup works](#how-a-lookup-works) · [Features and the reason for each](#features-and-the-reason-for-each) · [Run it](#run-it) · [Benchmark](#benchmark) · [Project layout](#project-layout) · [Limitations](#limitations) · [Next steps](#next-steps)
 
 ## How a lookup works
 
@@ -69,6 +71,18 @@ var cache = new DistributedCache<>(nodes, new ConsistentHashingStrategy<>(160), 
 Hit rates are reproducible (fixed seed). Throughput is a single run, not JMH, and
 excludes network and database latency.
 
+## Project layout
+
+```text
+src/main/java/cache/
+  DistributedCache.java  coordinator
+  node/          local node, HTTP server and client
+  distribution/  consistent and modulo routing
+  eviction/      LRU, LFU, MRU
+  db/ bench/ demo/
+src/test/java/   tests and test runner
+```
+
 ## Limitations
 
 - One coordinator. Several coordinators would not share locks or membership.
@@ -77,3 +91,10 @@ excludes network and database latency.
 - A node that misses a write while unreachable can serve the old value when it
   returns. Set a TTL, or remove and re-add it.
 - Node HTTP endpoints have no authentication or TLS; use a private network only.
+
+## Next steps
+
+- Failure detection that removes dead nodes from the ring
+- Several coordinators with shared membership
+- A binary protocol to replace HTTP
+- JMH benchmarks including network latency
